@@ -47,3 +47,11 @@ python main.py
 
 # 7. (Opcional) Gerar as figuras
 python visualizar.py
+
+# 8. Abrir o grafo interativo com todos os Pokémon no navegador
+python visualizar_grafo_html.py
+```
+
+O grafo HTML permite navegar por zoom e arraste, buscar Pokémon, filtrar por tipo
+e alternar relações de evolução, tipo compartilhado e habilidade compartilhada.
+O arquivo é salvo em `figuras/grafo_pokemon.html` e aberto no navegador.
