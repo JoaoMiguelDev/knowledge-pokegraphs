@@ -95,6 +95,9 @@ HTML_TEMPLATE = r"""<!doctype html>
     .details strong { color: #f3f6fc; }
     .details h2 { margin: 0 0 3px; color: white; font-size: 17px; }
     .details p { margin: 5px 0; }
+    .stats { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; margin-top: 10px; }
+    .stats-title { grid-column: 1 / -1; margin-bottom: 2px; color: #f3f6fc; font-weight: 700; }
+    .stat-value { color: #f3f6fc; font-variant-numeric: tabular-nums; }
     .hint { margin-top: 16px; color: #8492a8; font-size: 11px; line-height: 1.5; }
     main { position: relative; min-width: 0; min-height: 0; }
     #network {
@@ -153,7 +156,7 @@ HTML_TEMPLATE = r"""<!doctype html>
       </div>
       <div class="section">
         <span class="section-title">Detalhes</span>
-        <div class="details" id="details">Clique em um Pokémon para ver seus tipos, habilidades e relações.</div>
+        <div class="details" id="details">Clique em um Pokémon para ver geração, atributos base, tipos, habilidades e relações.</div>
       </div>
       <p class="hint">As conexões de tipo e habilidade são representadas de forma esparsa, ligando Pokémon relacionados sem sobrecarregar a visualização. As setas indicam evoluções.</p>
     </aside>
@@ -169,6 +172,15 @@ HTML_TEMPLATE = r"""<!doctype html>
       const graphData = JSON.parse(document.getElementById("graph-data").textContent);
       const palette = graphData.palette;
       const pokemonById = new Map(graphData.nodes.map((node) => [node.id, node]));
+      const pokemonBySearchName = new Map();
+      const normalizedIds = new Map();
+      graphData.nodes.forEach((node) => {
+        const normalizedId = node.id.toLocaleLowerCase("pt-BR");
+        const normalizedLabel = node.label.toLocaleLowerCase("pt-BR");
+        normalizedIds.set(node.id, normalizedId);
+        if (!pokemonBySearchName.has(normalizedId)) pokemonBySearchName.set(normalizedId, node);
+        if (!pokemonBySearchName.has(normalizedLabel)) pokemonBySearchName.set(normalizedLabel, node);
+      });
       const nodes = new vis.DataSet(graphData.nodes.map((node) => ({
         id: node.id,
         label: node.label,
@@ -249,19 +261,27 @@ HTML_TEMPLATE = r"""<!doctype html>
       function updateVisibility() {
         const selectedType = typeFilter.value;
         const visible = new Set();
+        const nodeUpdates = [];
         graphData.nodes.forEach((node) => {
           const matches = !selectedType || node.types.includes(selectedType);
           if (matches) visible.add(node.id);
-          nodes.update({ id: node.id, hidden: !matches });
+          nodeUpdates.push({ id: node.id, hidden: !matches });
         });
+        const relationVisibility = {
+          evolves_to: document.getElementById("show-evolutions").checked,
+          same_type: document.getElementById("show-types").checked,
+          same_ability: document.getElementById("show-abilities").checked
+        };
+        const edgeUpdates = [];
         graphData.edges.forEach((edge) => {
-          const relationEnabled = edge.relation === "evolves_to"
-            ? document.getElementById("show-evolutions").checked
-            : edge.relation === "same_type"
-              ? document.getElementById("show-types").checked
-              : document.getElementById("show-abilities").checked;
-          edges.update({ id: edge.id, hidden: !relationEnabled || !visible.has(edge.from) || !visible.has(edge.to) });
+          const relationEnabled = relationVisibility[edge.relation];
+          edgeUpdates.push({
+            id: edge.id,
+            hidden: !relationEnabled || !visible.has(edge.from) || !visible.has(edge.to)
+          });
         });
+        nodes.update(nodeUpdates);
+        edges.update(edgeUpdates);
       }
 
       function showDetails(id) {
@@ -282,12 +302,39 @@ HTML_TEMPLATE = r"""<!doctype html>
         const abilityLine = detailLine("Habilidades", pokemon.abilities, "não informadas");
         const evolutionLine = detailLine("Evolui para", pokemon.evolvesTo, "—");
         const evolvedFromLine = detailLine("Pokémon de origem", pokemon.evolvesFrom, "—");
-        container.append(heading, typeLine, abilityLine, evolutionLine, evolvedFromLine);
+        const generationLine = detailLine(
+          "Geração",
+          pokemon.generation == null ? [] : [String(pokemon.generation)],
+          "não informada"
+        );
+        const stats = document.createElement("div");
+        stats.className = "stats";
+        const statsTitle = document.createElement("strong");
+        statsTitle.className = "stats-title";
+        statsTitle.textContent = "Atributos base";
+        stats.append(statsTitle);
+        const statLabels = {
+          hp: "HP",
+          attack: "Ataque",
+          defense: "Defesa",
+          sp_attack: "Ataque especial",
+          sp_defense: "Defesa especial",
+          speed: "Velocidade"
+        };
+        Object.entries(statLabels).forEach(([key, label]) => {
+          const name = document.createElement("span");
+          name.textContent = label;
+          const value = document.createElement("strong");
+          value.className = "stat-value";
+          value.textContent = pokemon.stats[key] ?? "—";
+          stats.append(name, value);
+        });
+        container.append(heading, generationLine, stats, typeLine, abilityLine, evolutionLine, evolvedFromLine);
       }
 
       network.on("selectNode", (event) => showDetails(event.nodes[0]));
       network.on("deselectNode", () => {
-        document.getElementById("details").textContent = "Clique em um Pokémon para ver seus tipos, habilidades e relações.";
+        document.getElementById("details").textContent = "Clique em um Pokémon para ver geração, atributos base, tipos, habilidades e relações.";
       });
       ["show-evolutions", "show-types", "show-abilities"].forEach((id) => {
         document.getElementById(id).addEventListener("change", updateVisibility);
@@ -308,9 +355,9 @@ HTML_TEMPLATE = r"""<!doctype html>
         if (event.key !== "Enter") return;
         const query = event.currentTarget.value.trim().toLocaleLowerCase("pt-BR");
         if (!query) return;
-        const match = graphData.nodes.find((node) =>
-          node.id.toLocaleLowerCase("pt-BR") === query || node.label.toLocaleLowerCase("pt-BR") === query
-        ) || graphData.nodes.find((node) => node.id.toLocaleLowerCase("pt-BR").includes(query));
+        const match = pokemonBySearchName.get(query) || graphData.nodes.find((node) =>
+          normalizedIds.get(node.id).includes(query)
+        );
         if (!match) {
           document.getElementById("status").textContent = "Nenhum Pokémon encontrado";
           return;
@@ -367,17 +414,37 @@ def build_visualization_data(graph: KnowledgeGraph) -> dict[str, Any]:
             if edge["source"] in pokemon_set
         )
         title = f"#{properties.get('dex_number', '?')} {pokemon}"
+        if properties.get("generation") is not None:
+            title += f"\nGeração: {properties['generation']}"
         if types:
             title += f"\nTipo(s): {', '.join(types)}"
+        stat_labels = {
+            "hp": "HP",
+            "attack": "Ataque",
+            "defense": "Defesa",
+            "sp_attack": "Ataque especial",
+            "sp_defense": "Defesa especial",
+            "speed": "Velocidade",
+        }
+        title += "\n" + " · ".join(
+            f"{label}: {properties[stat]}"
+            for stat, label in stat_labels.items()
+            if properties.get(stat) is not None
+        )
         nodes.append(
             {
                 "id": pokemon,
                 "label": pokemon.replace("-", " ").title(),
                 "title": title,
                 "dex": properties.get("dex_number", 0),
+                "generation": properties.get("generation"),
                 "types": types,
                 "primaryType": primary_type,
                 "abilities": pokemon_abilities[pokemon],
+                "stats": {
+                    stat: properties.get(stat)
+                    for stat in ("hp", "attack", "defense", "sp_attack", "sp_defense", "speed")
+                },
                 "evolvesTo": evolves_to,
                 "evolvesFrom": evolves_from,
             }

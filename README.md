@@ -54,4 +54,6 @@ python visualizar_grafo_html.py
 
 O grafo HTML permite navegar por zoom e arraste, buscar Pokémon, filtrar por tipo
 e alternar relações de evolução, tipo compartilhado e habilidade compartilhada.
+Ao selecionar um Pokémon, seus atributos base (HP, ataque, defesa, ataques e defesas
+especiais e velocidade) e sua geração também aparecem no painel de detalhes.
 O arquivo é salvo em `figuras/grafo_pokemon.html` e aberto no navegador.
